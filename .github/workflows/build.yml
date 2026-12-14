@@ -12,6 +12,38 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Va loi Sophisticated Backpacks
+        run: |
+          D=versions/1.21.11/src/main
+          cat > $D/java/net/rasanovum/roxy/mixin/BackpackLodFixMixin.java <<'EOF'
+          package net.rasanovum.roxy.mixin;
+
+          import java.util.List;
+          import net.minecraft.client.renderer.block.model.BlockModelPart;
+          import net.minecraft.core.BlockPos;
+          import net.minecraft.util.RandomSource;
+          import net.minecraft.world.level.BlockAndTintGetter;
+          import net.minecraft.world.level.block.state.BlockState;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.Pseudo;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+          @Pseudo
+          @Mixin(targets = "net.p3pp3rf1y.sophisticatedbackpacks.client.render.BackpackBlockModel$BlockStateModel", remap = false)
+          public abstract class BackpackLodFixMixin {
+              @Inject(method = "collectParts", at = @At("HEAD"), cancellable = true, remap = false)
+              private void roxy$skipAir(BlockAndTintGetter level, BlockPos pos, BlockState state,
+                                        RandomSource rand, List<BlockModelPart> parts, CallbackInfo ci) {
+                  if (state != null && state.isAir()) {
+                      ci.cancel();
+                  }
+              }
+          }
+          EOF
+          sed -i 's/"CommandSourceStackMixin",/"BackpackLodFixMixin",\n    "CommandSourceStackMixin",/' $D/resources/roxy.mixins.json
+          grep -q BackpackLodFixMixin $D/resources/roxy.mixins.json
       - run: chmod +x gradlew && ./gradlew :1.21.11:jar --stacktrace --no-daemon
       - uses: actions/upload-artifact@v6
         with:
