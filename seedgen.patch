@@ -1,0 +1,617 @@
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource.java
+index 0347e0d..15ca048 100644
+--- a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource.java
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/command/v2/FabricClientCommandSource.java
+@@ -5,6 +5,12 @@ import net.minecraft.commands.SharedSuggestionProvider;
+ import net.minecraft.network.chat.Component;
+ 
+ public interface FabricClientCommandSource extends SharedSuggestionProvider {
++    default void sendFeedback(Component message) {
++        if (this instanceof CommandSourceStack source) {
++            source.sendSuccess(() -> message, false);
++        }
++    }
++
+     default void sendError(Component message) {
+         if (this instanceof CommandSourceStack source) {
+             source.sendFailure(message);
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java
+new file mode 100644
+index 0000000..39801d2
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents.java
+@@ -0,0 +1,16 @@
++package net.fabricmc.fabric.api.client.event.lifecycle.v1;
++
++import net.fabricmc.fabric.api.event.Event;
++import net.minecraft.client.Minecraft;
++
++public final class ClientTickEvents {
++    public static final Event<EndTick> END_CLIENT_TICK = new Event<>();
++
++    private ClientTickEvents() {
++    }
++
++    @FunctionalInterface
++    public interface EndTick {
++        void onEndTick(Minecraft client);
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents.java
+new file mode 100644
+index 0000000..8e0bd95
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayConnectionEvents.java
+@@ -0,0 +1,24 @@
++package net.fabricmc.fabric.api.client.networking.v1;
++
++import net.fabricmc.fabric.api.event.Event;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.multiplayer.ClientPacketListener;
++import net.fabricmc.fabric.api.networking.v1.PacketSender;
++
++public final class ClientPlayConnectionEvents {
++    public static final Event<Join> JOIN = new Event<>();
++    public static final Event<Disconnect> DISCONNECT = new Event<>();
++
++    private ClientPlayConnectionEvents() {
++    }
++
++    @FunctionalInterface
++    public interface Join {
++        void onPlayReady(ClientPacketListener handler, PacketSender sender, Minecraft client);
++    }
++
++    @FunctionalInterface
++    public interface Disconnect {
++        void onPlayDisconnect(ClientPacketListener handler, Minecraft client);
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking.java
+new file mode 100644
+index 0000000..ac75464
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/client/networking/v1/ClientPlayNetworking.java
+@@ -0,0 +1,37 @@
++package net.fabricmc.fabric.api.client.networking.v1;
++
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.multiplayer.ClientPacketListener;
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.neoforged.neoforge.client.network.ClientPacketDistributor;
++import net.rasanovum.roxy.fabric.RoxyNetworking;
++
++public final class ClientPlayNetworking {
++    private ClientPlayNetworking() {
++    }
++
++    public static <T extends CustomPacketPayload> boolean registerGlobalReceiver(
++            CustomPacketPayload.Type<T> type, PlayPayloadHandler<T> handler) {
++        return RoxyNetworking.CLIENT_RECEIVERS.putIfAbsent(type, handler) == null;
++    }
++
++    public static boolean canSend(CustomPacketPayload.Type<?> type) {
++        ClientPacketListener connection = Minecraft.getInstance().getConnection();
++        return connection != null && connection.hasChannel(type);
++    }
++
++    public static void send(CustomPacketPayload payload) {
++        if (canSend(payload.type())) {
++            ClientPacketDistributor.sendToServer(payload);
++        }
++    }
++
++    @FunctionalInterface
++    public interface PlayPayloadHandler<T extends CustomPacketPayload> {
++        void receive(T payload, Context context);
++    }
++
++    public interface Context {
++        Minecraft client();
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerLifecycleEvents.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerLifecycleEvents.java
+new file mode 100644
+index 0000000..8d9027f
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerLifecycleEvents.java
+@@ -0,0 +1,22 @@
++package net.fabricmc.fabric.api.event.lifecycle.v1;
++
++import net.fabricmc.fabric.api.event.Event;
++import net.minecraft.server.MinecraftServer;
++
++public final class ServerLifecycleEvents {
++    public static final Event<ServerStarted> SERVER_STARTED = new Event<>();
++    public static final Event<ServerStopping> SERVER_STOPPING = new Event<>();
++
++    private ServerLifecycleEvents() {
++    }
++
++    @FunctionalInterface
++    public interface ServerStarted {
++        void onServerStarted(MinecraftServer server);
++    }
++
++    @FunctionalInterface
++    public interface ServerStopping {
++        void onServerStopping(MinecraftServer server);
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerTickEvents.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerTickEvents.java
+new file mode 100644
+index 0000000..1ea0e93
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerTickEvents.java
+@@ -0,0 +1,16 @@
++package net.fabricmc.fabric.api.event.lifecycle.v1;
++
++import net.fabricmc.fabric.api.event.Event;
++import net.minecraft.server.MinecraftServer;
++
++public final class ServerTickEvents {
++    public static final Event<EndTick> END_SERVER_TICK = new Event<>();
++
++    private ServerTickEvents() {
++    }
++
++    @FunctionalInterface
++    public interface EndTick {
++        void onEndTick(MinecraftServer server);
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PacketSender.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PacketSender.java
+new file mode 100644
+index 0000000..3d142cf
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PacketSender.java
+@@ -0,0 +1,4 @@
++package net.fabricmc.fabric.api.networking.v1;
++
++public interface PacketSender {
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PayloadTypeRegistry.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PayloadTypeRegistry.java
+new file mode 100644
+index 0000000..0d32906
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/PayloadTypeRegistry.java
+@@ -0,0 +1,19 @@
++package net.fabricmc.fabric.api.networking.v1;
++
++import net.minecraft.network.RegistryFriendlyByteBuf;
++import net.minecraft.network.codec.StreamCodec;
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.rasanovum.roxy.fabric.RoxyNetworking;
++
++public interface PayloadTypeRegistry<B extends RegistryFriendlyByteBuf> {
++    static PayloadTypeRegistry<RegistryFriendlyByteBuf> playS2C() {
++        return RoxyNetworking.S2C;
++    }
++
++    static PayloadTypeRegistry<RegistryFriendlyByteBuf> playC2S() {
++        return RoxyNetworking.C2S;
++    }
++
++    <T extends CustomPacketPayload> CustomPacketPayload.TypeAndCodec<? super B, T> register(
++            CustomPacketPayload.Type<T> type, StreamCodec<? super B, T> codec);
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents.java
+new file mode 100644
+index 0000000..9787662
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayConnectionEvents.java
+@@ -0,0 +1,17 @@
++package net.fabricmc.fabric.api.networking.v1;
++
++import net.fabricmc.fabric.api.event.Event;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.network.ServerGamePacketListenerImpl;
++
++public final class ServerPlayConnectionEvents {
++    public static final Event<Disconnect> DISCONNECT = new Event<>();
++
++    private ServerPlayConnectionEvents() {
++    }
++
++    @FunctionalInterface
++    public interface Disconnect {
++        void onPlayDisconnect(ServerGamePacketListenerImpl handler, MinecraftServer server);
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayNetworking.java b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayNetworking.java
+new file mode 100644
+index 0000000..d155f5a
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/fabricmc/fabric/api/networking/v1/ServerPlayNetworking.java
+@@ -0,0 +1,34 @@
++package net.fabricmc.fabric.api.networking.v1;
++
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.level.ServerPlayer;
++import net.neoforged.neoforge.network.PacketDistributor;
++import net.rasanovum.roxy.fabric.RoxyNetworking;
++
++public final class ServerPlayNetworking {
++    private ServerPlayNetworking() {
++    }
++
++    public static <T extends CustomPacketPayload> boolean registerGlobalReceiver(
++            CustomPacketPayload.Type<T> type, PlayPayloadHandler<T> handler) {
++        return RoxyNetworking.SERVER_RECEIVERS.putIfAbsent(type, handler) == null;
++    }
++
++    public static void send(ServerPlayer player, CustomPacketPayload payload) {
++        if (player.connection.hasChannel(payload.type())) {
++            PacketDistributor.sendToPlayer(player, payload);
++        }
++    }
++
++    @FunctionalInterface
++    public interface PlayPayloadHandler<T extends CustomPacketPayload> {
++        void receive(T payload, Context context);
++    }
++
++    public interface Context {
++        ServerPlayer player();
++
++        MinecraftServer server();
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/loader/api/FabricLoader.java b/versions/1.21.11/src/main/java/net/fabricmc/loader/api/FabricLoader.java
+index 1db5f91..34ff6ff 100644
+--- a/versions/1.21.11/src/main/java/net/fabricmc/loader/api/FabricLoader.java
++++ b/versions/1.21.11/src/main/java/net/fabricmc/loader/api/FabricLoader.java
+@@ -17,4 +17,6 @@ public interface FabricLoader {
+     Optional<ModContainer> getModContainer(String modId);
+     <T> List<T> getEntrypoints(String key, Class<T> type);
+     Path getConfigDir();
++    Path getGameDir();
++    java.util.Collection<ModContainer> getAllMods();
+ }
+diff --git a/versions/1.21.11/src/main/java/net/fabricmc/loader/api/metadata/ModMetadata.java b/versions/1.21.11/src/main/java/net/fabricmc/loader/api/metadata/ModMetadata.java
+index 9562f6b..ddb7c53 100644
+--- a/versions/1.21.11/src/main/java/net/fabricmc/loader/api/metadata/ModMetadata.java
++++ b/versions/1.21.11/src/main/java/net/fabricmc/loader/api/metadata/ModMetadata.java
+@@ -3,6 +3,8 @@ package net.fabricmc.loader.api.metadata;
+ import net.fabricmc.loader.api.Version;
+ 
+ public interface ModMetadata {
++    String getId();
++    String getName();
+     Version getVersion();
+     CustomValue getCustomValue(String key);
+ }
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/RoxyNeoForge.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/RoxyNeoForge.java
+index 56ced4f..2e5d08a 100644
+--- a/versions/1.21.11/src/main/java/net/rasanovum/roxy/RoxyNeoForge.java
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/RoxyNeoForge.java
+@@ -1,5 +1,6 @@
+ package net.rasanovum.roxy;
+ 
++import net.rasanovum.roxy.fabric.RoxyFabricEvents;
+ import net.rasanovum.roxy.loader.RoxyFabricLoaderImpl;
+ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+ import net.neoforged.api.distmarker.Dist;
+@@ -13,6 +14,7 @@ import net.neoforged.neoforge.common.NeoForge;
+ public final class RoxyNeoForge {
+     public RoxyNeoForge(IEventBus modBus) {
+         modBus.addListener(this::onClientSetup);
++        RoxyFabricEvents.register(modBus);
+         NeoForge.EVENT_BUS.addListener(this::onRegisterClientCommands);
+     }
+ 
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyFabricEvents.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyFabricEvents.java
+new file mode 100644
+index 0000000..e00b609
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyFabricEvents.java
+@@ -0,0 +1,68 @@
++package net.rasanovum.roxy.fabric;
++
++import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
++import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
++import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
++import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
++import net.fabricmc.fabric.api.networking.v1.PacketSender;
++import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
++import net.minecraft.client.Minecraft;
++import net.minecraft.server.level.ServerPlayer;
++import net.neoforged.bus.api.IEventBus;
++import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
++import net.neoforged.neoforge.client.event.ClientTickEvent;
++import net.neoforged.neoforge.common.NeoForge;
++import net.neoforged.neoforge.event.entity.player.PlayerEvent;
++import net.neoforged.neoforge.event.server.ServerStartedEvent;
++import net.neoforged.neoforge.event.server.ServerStoppingEvent;
++import net.neoforged.neoforge.event.tick.ServerTickEvent;
++
++public final class RoxyFabricEvents {
++    private RoxyFabricEvents() {
++    }
++
++    public static void register(IEventBus modBus) {
++        modBus.addListener(RoxyNetworking::onRegisterPayloads);
++        modBus.addListener(RoxyNetworking::onRegisterClientPayloads);
++
++        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
++            for (var listener : ClientTickEvents.END_CLIENT_TICK.listeners()) {
++                listener.onEndTick(Minecraft.getInstance());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> {
++            for (var listener : ServerTickEvents.END_SERVER_TICK.listeners()) {
++                listener.onEndTick(event.getServer());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> {
++            for (var listener : ServerLifecycleEvents.SERVER_STARTED.listeners()) {
++                listener.onServerStarted(event.getServer());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((ServerStoppingEvent event) -> {
++            for (var listener : ServerLifecycleEvents.SERVER_STOPPING.listeners()) {
++                listener.onServerStopping(event.getServer());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingIn event) -> {
++            PacketSender sender = new PacketSender() {
++            };
++            for (var listener : ClientPlayConnectionEvents.JOIN.listeners()) {
++                listener.onPlayReady(event.getPlayer().connection, sender, Minecraft.getInstance());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut event) -> {
++            if (event.getPlayer() == null) return;
++            for (var listener : ClientPlayConnectionEvents.DISCONNECT.listeners()) {
++                listener.onPlayDisconnect(event.getPlayer().connection, Minecraft.getInstance());
++            }
++        });
++        NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
++            if (!(event.getEntity() instanceof ServerPlayer player)) return;
++            for (var listener : ServerPlayConnectionEvents.DISCONNECT.listeners()) {
++                listener.onPlayDisconnect(player.connection, player.level().getServer());
++            }
++        });
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyNetworking.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyNetworking.java
+new file mode 100644
+index 0000000..8f5fead
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/fabric/RoxyNetworking.java
+@@ -0,0 +1,94 @@
++package net.rasanovum.roxy.fabric;
++
++import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
++import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
++import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
++import net.minecraft.client.Minecraft;
++import net.minecraft.network.RegistryFriendlyByteBuf;
++import net.minecraft.network.codec.StreamCodec;
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.minecraft.server.MinecraftServer;
++import net.minecraft.server.level.ServerPlayer;
++import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
++import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
++import net.neoforged.neoforge.network.handling.IPayloadContext;
++import net.neoforged.neoforge.network.registration.PayloadRegistrar;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
++
++public final class RoxyNetworking {
++    private static final Map<CustomPacketPayload.Type<?>, StreamCodec<?, ?>> TO_CLIENT = new LinkedHashMap<>();
++    private static final Map<CustomPacketPayload.Type<?>, StreamCodec<?, ?>> TO_SERVER = new LinkedHashMap<>();
++    public static final Map<CustomPacketPayload.Type<?>, ClientPlayNetworking.PlayPayloadHandler<?>> CLIENT_RECEIVERS =
++            new ConcurrentHashMap<>();
++    public static final Map<CustomPacketPayload.Type<?>, ServerPlayNetworking.PlayPayloadHandler<?>> SERVER_RECEIVERS =
++            new ConcurrentHashMap<>();
++    public static final PayloadTypeRegistry<RegistryFriendlyByteBuf> S2C = registry(TO_CLIENT);
++    public static final PayloadTypeRegistry<RegistryFriendlyByteBuf> C2S = registry(TO_SERVER);
++
++    private RoxyNetworking() {
++    }
++
++    private static PayloadTypeRegistry<RegistryFriendlyByteBuf> registry(
++            Map<CustomPacketPayload.Type<?>, StreamCodec<?, ?>> target) {
++        return new PayloadTypeRegistry<RegistryFriendlyByteBuf>() {
++            @Override
++            @SuppressWarnings({"unchecked", "rawtypes"})
++            public <T extends CustomPacketPayload> CustomPacketPayload.TypeAndCodec<? super RegistryFriendlyByteBuf, T> register(
++                    CustomPacketPayload.Type<T> type, StreamCodec<? super RegistryFriendlyByteBuf, T> codec) {
++                target.put(type, codec);
++                return new CustomPacketPayload.TypeAndCodec(type, codec);
++            }
++        };
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    public static void onRegisterPayloads(RegisterPayloadHandlersEvent event) {
++        PayloadRegistrar registrar = event.registrar("1").optional();
++        TO_SERVER.forEach((type, codec) -> {
++            if (!TO_CLIENT.containsKey(type)) {
++                registrar.playToServer((CustomPacketPayload.Type) type, (StreamCodec) codec, RoxyNetworking::onServer);
++            }
++        });
++        TO_CLIENT.forEach((type, codec) -> {
++            if (TO_SERVER.containsKey(type)) {
++                registrar.playBidirectional((CustomPacketPayload.Type) type, (StreamCodec) codec, RoxyNetworking::onServer);
++            } else {
++                registrar.playToClient((CustomPacketPayload.Type) type, (StreamCodec) codec);
++            }
++        });
++    }
++
++    @SuppressWarnings({"unchecked", "rawtypes"})
++    public static void onRegisterClientPayloads(RegisterClientPayloadHandlersEvent event) {
++        TO_CLIENT.keySet().forEach(type ->
++                event.register((CustomPacketPayload.Type) type, RoxyNetworking::onClient));
++    }
++
++    @SuppressWarnings("unchecked")
++    private static void onServer(CustomPacketPayload payload, IPayloadContext context) {
++        var handler = (ServerPlayNetworking.PlayPayloadHandler<CustomPacketPayload>) SERVER_RECEIVERS.get(payload.type());
++        if (handler == null || !(context.player() instanceof ServerPlayer player)) return;
++        handler.receive(payload, new ServerPlayNetworking.Context() {
++            @Override
++            public ServerPlayer player() {
++                return player;
++            }
++
++            @Override
++            public MinecraftServer server() {
++                return player.level().getServer();
++            }
++        });
++    }
++
++    @SuppressWarnings("unchecked")
++    private static void onClient(CustomPacketPayload payload, IPayloadContext context) {
++        var handler = (ClientPlayNetworking.PlayPayloadHandler<CustomPacketPayload>) CLIENT_RECEIVERS.get(payload.type());
++        if (handler != null) {
++            handler.receive(payload, Minecraft::getInstance);
++        }
++    }
++}
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java
+index 2278838..ff365c4 100644
+--- a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java
+@@ -101,10 +101,11 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
+     }
+ 
+     private static List<Object> instantiateEntrypoints(String key) {
+-        Path modFile = voxyModFile();
+-        if (modFile == null) return List.of();
+-
+-        List<String> classNames = readEntrypointNames(modFile, key);
++        List<String> classNames = new ArrayList<>();
++        for (String modId : List.of("voxy", "voxyseedgen")) {
++            Path modFile = fabricModFile(modId);
++            if (modFile != null) classNames.addAll(readEntrypointNames(modFile, key));
++        }
+         List<Object> instances = new ArrayList<>();
+         ClassLoader contextLoader = Thread.currentThread().getContextClassLoader();
+         if (contextLoader == null) {
+@@ -145,10 +146,10 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
+         }
+     }
+ 
+-    private static Path voxyModFile() {
++    private static Path fabricModFile(String modId) {
+         ModList modList = ModList.get();
+         if (modList == null) return null;
+-        return modList.getModContainerById("voxy")
++        return modList.getModContainerById(modId)
+                 .map(container -> container.getModInfo().getOwningFile().getFile().getFilePath())
+                 .orElse(null);
+     }
+@@ -191,6 +192,22 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
+         return FMLPaths.CONFIGDIR.get();
+     }
+ 
++    @Override
++    public Path getGameDir() {
++        return FMLPaths.GAMEDIR.get();
++    }
++
++    @Override
++    public java.util.Collection<ModContainer> getAllMods() {
++        ModList modList = ModList.get();
++        if (modList == null) return List.of();
++        List<ModContainer> result = new ArrayList<>();
++        for (IModInfo info : modList.getMods()) {
++            modList.getModContainerById(info.getModId()).ifPresent(c -> result.add(new NeoModContainer(c)));
++        }
++        return result;
++    }
++
+     private static Path resolveJarRoot(Path file) {
+         return JAR_ROOT_CACHE.computeIfAbsent(file, path -> {
+             try {
+@@ -219,6 +236,16 @@ public final class RoxyFabricLoaderImpl implements FabricLoader {
+     }
+ 
+     private record NeoModMetadata(IModInfo info) implements ModMetadata {
++        @Override
++        public String getId() {
++            return info.getModId();
++        }
++
++        @Override
++        public String getName() {
++            return info.getDisplayName();
++        }
++
+         @Override
+         public Version getVersion() {
+             String version = info.getVersion().toString();
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricModReader.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricModReader.java
+index b77dcf8..44ee360 100644
+--- a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricModReader.java
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricModReader.java
+@@ -40,7 +40,7 @@ public final class RoxyFabricModReader implements IModFileReader {
+         if (fabricMetadata == null) {
+             return null;
+         }
+-        if (!"voxy".equals(string(fabricMetadata, "id", null))) {
++        if (!java.util.Set.of("voxy", "voxyseedgen").contains(string(fabricMetadata, "id", ""))) {
+             return null;
+         }
+ 
+@@ -158,6 +158,10 @@ public final class RoxyFabricModReader implements IModFileReader {
+                     .append(sodiumRange)
+                     .append("\"\nordering = \"AFTER\"\nside = \"CLIENT\"\n");
+         }
++        if (modId.equals("voxyseedgen")) {
++            toml.append("[[dependencies.").append(modId).append("]]\n");
++            toml.append("modId = \"voxy\"\ntype = \"required\"\nversionRange = \"[0,)\"\nordering = \"AFTER\"\nside = \"CLIENT\"\n");
++        }
+         for (String mixin : readMixins(fabricMetadata)) {
+             toml.append("[[mixins]]\nconfig = \"").append(esc(mixin)).append("\"\n");
+         }
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/mixin/BackpackLodFixMixin.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/mixin/BackpackLodFixMixin.java
+new file mode 100644
+index 0000000..f3ab0ac
+--- /dev/null
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/mixin/BackpackLodFixMixin.java
+@@ -0,0 +1,25 @@
++package net.rasanovum.roxy.mixin;
++
++import java.util.List;
++import net.minecraft.client.renderer.block.model.BlockModelPart;
++import net.minecraft.core.BlockPos;
++import net.minecraft.util.RandomSource;
++import net.minecraft.world.level.BlockAndTintGetter;
++import net.minecraft.world.level.block.state.BlockState;
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Pseudo;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++
++@Pseudo
++@Mixin(targets = "net.p3pp3rf1y.sophisticatedbackpacks.client.render.BackpackBlockModel$BlockStateModel", remap = false)
++public abstract class BackpackLodFixMixin {
++    @Inject(method = "collectParts", at = @At("HEAD"), cancellable = true, remap = false)
++    private void roxy$skipAir(BlockAndTintGetter level, BlockPos pos, BlockState state,
++                              RandomSource rand, List<BlockModelPart> parts, CallbackInfo ci) {
++        if (state != null && state.isAir()) {
++            ci.cancel();
++        }
++    }
++}
+diff --git a/versions/1.21.11/src/main/resources/roxy.mixins.json b/versions/1.21.11/src/main/resources/roxy.mixins.json
+index 9d6dabd..125fec3 100644
+--- a/versions/1.21.11/src/main/resources/roxy.mixins.json
++++ b/versions/1.21.11/src/main/resources/roxy.mixins.json
+@@ -5,6 +5,7 @@
+   "compatibilityLevel": "JAVA_21",
+   "mixins": [],
+   "client": [
++    "BackpackLodFixMixin",
+     "CommandSourceStackMixin",
+     "SodiumGpuTextureMixin",
+     "SodiumShaderTextureMixin"
