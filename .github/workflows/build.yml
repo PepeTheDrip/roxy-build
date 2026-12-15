@@ -6,46 +6,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          path: mine
+      - uses: actions/checkout@v5
+        with:
           repository: RasaNovum/Roxy
           ref: 5225da87402fb02410a64cdb11fe45eed56605a2
+          path: roxy
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - name: Va loi Sophisticated Backpacks
-        run: |
-          D=versions/1.21.11/src/main
-          cat > $D/java/net/rasanovum/roxy/mixin/BackpackLodFixMixin.java <<'EOF'
-          package net.rasanovum.roxy.mixin;
-
-          import java.util.List;
-          import net.minecraft.client.renderer.block.model.BlockModelPart;
-          import net.minecraft.core.BlockPos;
-          import net.minecraft.util.RandomSource;
-          import net.minecraft.world.level.BlockAndTintGetter;
-          import net.minecraft.world.level.block.state.BlockState;
-          import org.spongepowered.asm.mixin.Mixin;
-          import org.spongepowered.asm.mixin.Pseudo;
-          import org.spongepowered.asm.mixin.injection.At;
-          import org.spongepowered.asm.mixin.injection.Inject;
-          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-          @Pseudo
-          @Mixin(targets = "net.p3pp3rf1y.sophisticatedbackpacks.client.render.BackpackBlockModel$BlockStateModel", remap = false)
-          public abstract class BackpackLodFixMixin {
-              @Inject(method = "collectParts", at = @At("HEAD"), cancellable = true, remap = false)
-              private void roxy$skipAir(BlockAndTintGetter level, BlockPos pos, BlockState state,
-                                        RandomSource rand, List<BlockModelPart> parts, CallbackInfo ci) {
-                  if (state != null && state.isAir()) {
-                      ci.cancel();
-                  }
-              }
-          }
-          EOF
-          sed -i 's/"CommandSourceStackMixin",/"BackpackLodFixMixin",\n    "CommandSourceStackMixin",/' $D/resources/roxy.mixins.json
-          grep -q BackpackLodFixMixin $D/resources/roxy.mixins.json
+      - run: git -C roxy apply --whitespace=nowarn ../mine/seedgen.patch
       - run: chmod +x gradlew && ./gradlew :1.21.11:jar --stacktrace --no-daemon
+        working-directory: roxy
       - uses: actions/upload-artifact@v6
         with:
-          name: roxy-neoforge-1.21.11
-          path: versions/1.21.11/build/libs/*.jar
+          name: roxy-seedgen-1.21.11
+          path: roxy/versions/1.21.11/build/libs/*.jar
