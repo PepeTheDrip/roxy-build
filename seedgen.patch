@@ -475,6 +475,48 @@ index 0000000..8f5fead
 +        }
 +    }
 +}
+diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyBytecodeRemapper.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyBytecodeRemapper.java
+index dd10cb9..3ed7b83 100644
+--- a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyBytecodeRemapper.java
++++ b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyBytecodeRemapper.java
+@@ -53,10 +53,35 @@ public final class RoxyBytecodeRemapper {
+         RoxyRemapper remapper = new RoxyRemapper(mappings, sourceClass, metadata);
+         ClassWriter writer = new ClassWriter(reader, 0);
+         reader.accept(new RoxyClassRemapper(writer, remapper, metadata), 0);
+-        return RoxyInstanceLockPatch.patch(patchVoxyModelColorGetter(patchVoxyMissingStates(patchNeoForgeColorMapAccess(
++        return patchArrayRedirectAt(RoxyInstanceLockPatch.patch(patchVoxyModelColorGetter(patchVoxyMissingStates(patchNeoForgeColorMapAccess(
+                 patchMacOSGraphicsGuard(patchVoxyJomlMemoryAccess(
+                         patchNeoForgeGpuTextureCasts(patchClasspathDirectoryScan(writer.toByteArray()))))
+-        ))));
++        )))));
++    }
++
++    private static byte[] patchArrayRedirectAt(byte[] input) {
++        ClassReader reader = new ClassReader(input);
++        if (!reader.getClassName().startsWith("mobius/voxyseedgen/mixin/")) return input;
++        var node = new org.objectweb.asm.tree.ClassNode();
++        reader.accept(node, 0);
++        boolean changed = false;
++        for (var method : node.methods) {
++            if (method.visibleAnnotations == null) continue;
++            for (var annotation : method.visibleAnnotations) {
++                if (!annotation.desc.equals(REDIRECT) || annotation.values == null) continue;
++                for (int i = 0; i + 1 < annotation.values.size(); i += 2) {
++                    if (annotation.values.get(i).equals("at")
++                            && annotation.values.get(i + 1) instanceof java.util.List<?> list && list.size() == 1) {
++                        annotation.values.set(i + 1, list.get(0));
++                        changed = true;
++                    }
++                }
++            }
++        }
++        if (!changed) return input;
++        ClassWriter writer = new ClassWriter(0);
++        node.accept(writer);
++        return writer.toByteArray();
+     }
+ 
+     private static byte[] patchVoxyModelColorGetter(byte[] input) {
 diff --git a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java b/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java
 index 2278838..ff365c4 100644
 --- a/versions/1.21.11/src/main/java/net/rasanovum/roxy/loader/RoxyFabricLoaderImpl.java
